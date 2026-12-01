@@ -18,10 +18,7 @@ export function createQueueWorkerLogger(
     message: string,
     extras?: Record<string, unknown>,
   ): void {
-    const shouldForward =
-      sentryLogs === 'all' || (sentryLogs === 'error' && level === 'error');
-
-    if (!shouldForward) return;
+    if (sentryLogs === 'none') return;
 
     const attributes = flattenForSentry(extras ?? {});
 
