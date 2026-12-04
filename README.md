@@ -55,14 +55,14 @@ npm run services:setup-queues
 
 ### Rodando workers localmente
 
-| Worker          | Comando                              | Descrição                                                             |
-| --------------- | ------------------------------------ | --------------------------------------------------------------------- |
-| Email           | `npm run dev:email-worker`           | Consome a fila `email-queue` e envia via SES ou Resend                |
-| WhatsApp        | `npm run dev:whatsapp-worker`        | Consome a fila `whatsapp-queue` e envia via Meta Social Messaging     |
-| Events          | `npm run dev:events-worker`          | Consome a fila `events-queue` e reporta falhas de entrega do WhatsApp |
-| Survey analysis | `npm run dev:survey-analysis-worker` | Consome a fila `survey-analysis-queue` e analisa respostas com OpenAI |
+| Worker          | Comando                              | Descrição                                                                            |
+| --------------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
+| Email           | `npm run dev:email-worker`           | Consome a fila `email-queue` e envia via SES ou Resend                               |
+| WhatsApp        | `npm run dev:whatsapp-worker`        | Consome a fila `whatsapp-queue` e envia via Meta Social Messaging                    |
+| Events          | `npm run dev:events-worker`          | Consome a fila `events-queue`, reporta status e enfileira auto-respostas do WhatsApp |
+| Survey analysis | `npm run dev:survey-analysis-worker` | Consome a fila `survey-analysis-queue` e analisa respostas com OpenAI                |
 
-Os comandos usam `tsx watch` — reiniciam automaticamente ao editar o código. O worker de survey analysis também exige `OPENAI_API_KEY` e acesso ao banco (`DB_*`) no ambiente.
+Os comandos usam `tsx watch` — reiniciam automaticamente ao editar o código. O worker de survey analysis também exige `OPENAI_API_KEY` e acesso ao banco (`DB_*`) no ambiente. O worker de WhatsApp exige acesso ao banco para o controle de cooldown das auto-respostas.
 
 Para simular entradas nas filas (sem precisar de mensagem real da Meta):
 
@@ -71,7 +71,7 @@ npm run dev:whatsapp-enqueue -- [scenario] [phone]
 npm run dev:events-enqueue -- [scenario] [phone] [userId]
 ```
 
-Cenários de mensagem de WhatsApp: `complete-survey`, `decline-survey`, `bad-phone`, `empty-name`, `long-reason`, `unknown-template`. Cenários de evento: `delivered`, `failed`, `handover-failed`, `unknown-source`.
+Cenários de mensagem de WhatsApp: `auto-reply`, `complete-survey`, `decline-survey`, `bad-phone`, `empty-name`, `long-reason`, `unknown-template`. Cenários de evento: `delivered`, `failed`, `handover-failed`, `inbound`, `unknown-source`.
 
 ### Criando novos workers
 

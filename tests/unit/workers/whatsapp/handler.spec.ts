@@ -3,12 +3,17 @@ import type { SQSEvent } from 'aws-lambda';
 import { z } from 'zod';
 
 const mockSendWhatsApp = jest.fn();
+const mockGetDataSource = jest.fn();
 const mockLogInfo = jest.fn();
 const mockLogError = jest.fn();
 const mockSentryCaptureException = jest.fn();
 
 jest.mock('@/workers/whatsapp/send-whatsapp', () => ({
   sendWhatsApp: mockSendWhatsApp,
+}));
+
+jest.mock('@/workers/whatsapp/data-source', () => ({
+  getDataSource: mockGetDataSource,
 }));
 
 jest.mock('@/workers/whatsapp/env', () => ({
@@ -87,6 +92,7 @@ describe('WhatsApp worker handler', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSendWhatsApp.mockResolvedValue(undefined);
+    mockGetDataSource.mockResolvedValue({ id: 'data-source' });
     jest.spyOn(console, 'info').mockImplementation(mockLogInfo);
     jest.spyOn(console, 'error').mockImplementation(mockLogError);
   });
@@ -97,9 +103,45 @@ describe('WhatsApp worker handler', () => {
     const result = await invoke(event);
 
     expect(mockSendWhatsApp).toHaveBeenCalled();
+    expect(mockGetDataSource).not.toHaveBeenCalled();
     expect(mockLogInfo).toHaveBeenCalledWith(
       expect.stringContaining('Message processed'),
       expect.objectContaining({ messageId: 'msg-1' }),
+    );
+    expect(result.batchItemFailures).toHaveLength(0);
+  });
+
+  it('processes a valid "autoReply" job with the data source', async () => {
+    const payload = {
+      template: 'autoReply',
+      to: '+5511999999999',
+      inboundMessage: {
+        id: 'wamid.inbound',
+        type: 'text',
+        timestamp: '1736379042',
+        payload: {
+          from: '5511999999999',
+          id: 'wamid.inbound',
+          type: 'text',
+          text: { body: 'Olá' },
+        },
+      },
+    };
+    const record = makeRecord();
+    record.body = JSON.stringify({
+      version: 1,
+      type: 'whatsapp',
+      idempotencyKey: nextIdempotencyKey(),
+      payload,
+    });
+    const event: SQSEvent = { Records: [record] };
+
+    const result = await invoke(event);
+
+    expect(mockGetDataSource).toHaveBeenCalledTimes(1);
+    expect(mockSendWhatsApp).toHaveBeenCalledWith(
+      payload,
+      expect.objectContaining({ id: 'data-source' }),
     );
     expect(result.batchItemFailures).toHaveLength(0);
   });

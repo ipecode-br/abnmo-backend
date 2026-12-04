@@ -16,6 +16,7 @@ jest.mock('@/workers/events/env', () => ({
     SQS_EVENTS_MAX_RECEIVE_COUNT: 5,
     SNS_TOPIC_ARN_WHATSAPP:
       'arn:aws:sns:us-east-1:123456789012:whatsapp-events',
+    WHATSAPP_QUEUE_URL: 'http://localhost:4566/000000000000/whatsapp-queue',
     SENTRY_LOGS: 'none',
   },
 }));

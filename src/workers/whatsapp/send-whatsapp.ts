@@ -1,21 +1,23 @@
+import type { DataSource } from 'typeorm';
+
 import { SendWhatsAppJob } from '@/shared/queue/schemas/whatsapp';
 
+import { runAutoReplyWithCooldown } from './auto-reply';
 import { logger } from './logger';
 import { sendViaSocialMessaging } from './providers/social-messaging';
+import { buildAutoReplyTemplate } from './templates/auto-reply';
 import { buildCompleteSurveyTemplate } from './templates/complete-survey';
 import { buildDeclineSurveyTemplate } from './templates/decline-survey';
 import { WhatsAppTemplateMessage } from './types';
 
-export async function sendWhatsApp(job: SendWhatsAppJob): Promise<void> {
-  let template: WhatsAppTemplateMessage;
-
+function resolveTemplate(job: SendWhatsAppJob): WhatsAppTemplateMessage {
   switch (job.template) {
+    case 'autoReply':
+      return buildAutoReplyTemplate();
     case 'completeSurvey':
-      template = buildCompleteSurveyTemplate(job);
-      break;
+      return buildCompleteSurveyTemplate(job);
     case 'declineSurvey':
-      template = buildDeclineSurveyTemplate(job);
-      break;
+      return buildDeclineSurveyTemplate(job);
     default: {
       const _exhaustive: never = job;
       throw new Error(
@@ -23,7 +25,12 @@ export async function sendWhatsApp(job: SendWhatsAppJob): Promise<void> {
       );
     }
   }
+}
 
+async function sendTemplate(
+  job: SendWhatsAppJob,
+  template: WhatsAppTemplateMessage,
+): Promise<void> {
   const payload = {
     messaging_product: 'whatsapp',
     to: job.to,
@@ -54,4 +61,24 @@ export async function sendWhatsApp(job: SendWhatsAppJob): Promise<void> {
 
     throw err;
   }
+}
+
+export async function sendWhatsApp(
+  job: SendWhatsAppJob,
+  dataSource?: DataSource,
+): Promise<void> {
+  const template = resolveTemplate(job);
+
+  if (job.template !== 'autoReply') {
+    await sendTemplate(job, template);
+    return;
+  }
+
+  if (!dataSource) {
+    throw new TypeError('DataSource is required to send an auto-reply');
+  }
+
+  await runAutoReplyWithCooldown(job, dataSource, () =>
+    sendTemplate(job, template),
+  );
 }

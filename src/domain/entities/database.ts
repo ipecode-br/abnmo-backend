@@ -9,6 +9,7 @@ import { SurveySubmission } from './survey-submission';
 import { Token } from './token';
 import { User } from './user';
 import { WebhookEvent } from './webhook-event';
+import { WhatsAppAutoReply } from './whatsapp-auto-reply';
 
 export const DATABASE_ENTITIES = [
   Appointment,
@@ -22,4 +23,5 @@ export const DATABASE_ENTITIES = [
   Token,
   User,
   WebhookEvent,
+  WhatsAppAutoReply,
 ];

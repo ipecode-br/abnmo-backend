@@ -1,9 +1,14 @@
 const mockLogInfo = jest.fn();
 const mockLogError = jest.fn();
 const mockSentryCaptureMessage = jest.fn();
+const mockEnqueueAutoReply = jest.fn();
 
 jest.mock('@/workers/events/logger', () => ({
   logger: { info: mockLogInfo, error: mockLogError },
+}));
+
+jest.mock('@/workers/events/enqueue-auto-reply', () => ({
+  enqueueAutoReply: mockEnqueueAutoReply,
 }));
 
 jest.mock('@sentry/node', () => ({
@@ -31,6 +36,7 @@ function makeContext(
 
 function makePayload(
   statuses: Record<string, unknown>[],
+  messages: Record<string, unknown>[] = [],
 ): Record<string, unknown> {
   return {
     whatsAppWebhookEntry: JSON.stringify({
@@ -45,12 +51,26 @@ function makePayload(
               phone_number_id: 'phone-number-id',
             },
             statuses,
+            ...(messages.length > 0 && { messages }),
           },
         },
       ],
     }),
     messageId: 'aws-message-1',
     message_timestamp: '2026-11-18T12:00:00.000Z',
+  };
+}
+
+function makeInboundMessage(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    from: '5511999999999',
+    id: 'wamid.inbound',
+    timestamp: '1736379042',
+    type: 'text',
+    text: { body: 'Olá, preciso de ajuda.' },
+    ...overrides,
   };
 }
 
@@ -70,9 +90,10 @@ const MASKED_RECIPIENT = '+551199***99';
 describe('handleWhatsAppEvent()', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockEnqueueAutoReply.mockResolvedValue('sqs-message-1');
   });
 
-  it('logs and captures a failed delivery with Meta error details', () => {
+  it('logs and captures a failed delivery with Meta error details', async () => {
     const payload = makePayload([
       {
         id: 'wamid.failed',
@@ -84,7 +105,7 @@ describe('handleWhatsAppEvent()', () => {
       },
     ]);
 
-    handleWhatsAppEvent(payload, makeContext());
+    await handleWhatsAppEvent(payload, makeContext());
 
     expect(mockLogError).toHaveBeenCalledWith(
       'WhatsApp message delivery failed',
@@ -118,7 +139,7 @@ describe('handleWhatsAppEvent()', () => {
     expect(mockLogInfo).not.toHaveBeenCalled();
   });
 
-  it('never logs or captures the full recipient phone number', () => {
+  it('never logs or captures the full recipient phone number', async () => {
     const payload = makePayload([
       {
         id: 'wamid.no-leak',
@@ -129,7 +150,7 @@ describe('handleWhatsAppEvent()', () => {
       },
     ]);
 
-    handleWhatsAppEvent(payload, makeContext());
+    await handleWhatsAppEvent(payload, makeContext());
 
     expect(JSON.stringify(mockLogError.mock.calls)).not.toContain(
       '+5511999999999',
@@ -139,7 +160,7 @@ describe('handleWhatsAppEvent()', () => {
     );
   });
 
-  it('captures a handover failure reported with a generated status name', () => {
+  it('captures a handover failure reported with a generated status name', async () => {
     const payload = makePayload([
       {
         id: 'wamid.handover',
@@ -156,7 +177,7 @@ describe('handleWhatsAppEvent()', () => {
       },
     ]);
 
-    handleWhatsAppEvent(payload, makeContext());
+    await handleWhatsAppEvent(payload, makeContext());
 
     expect(mockLogError).toHaveBeenCalledWith(
       'WhatsApp message delivery failed',
@@ -174,7 +195,7 @@ describe('handleWhatsAppEvent()', () => {
     );
   });
 
-  it('logs non-failed statuses without capturing Sentry', () => {
+  it('logs non-failed statuses without capturing Sentry', async () => {
     const payload = makePayload([
       {
         id: 'wamid.delivered',
@@ -185,7 +206,7 @@ describe('handleWhatsAppEvent()', () => {
       },
     ]);
 
-    handleWhatsAppEvent(payload, makeContext());
+    await handleWhatsAppEvent(payload, makeContext());
 
     expect(mockLogInfo).toHaveBeenCalledWith(
       'WhatsApp message status received',
@@ -200,7 +221,7 @@ describe('handleWhatsAppEvent()', () => {
     expect(mockSentryCaptureMessage).not.toHaveBeenCalled();
   });
 
-  it('logs a masked recipient when callback data is missing', () => {
+  it('logs a masked recipient when callback data is missing', async () => {
     const payload = makePayload([
       {
         id: 'wamid.no-callback',
@@ -209,7 +230,7 @@ describe('handleWhatsAppEvent()', () => {
       },
     ]);
 
-    handleWhatsAppEvent(payload, makeContext());
+    await handleWhatsAppEvent(payload, makeContext());
 
     const extras = mockLogInfo.mock.calls[0][1] as Record<string, unknown>;
 
@@ -217,7 +238,7 @@ describe('handleWhatsAppEvent()', () => {
     expect(extras.userId).toBeUndefined();
   });
 
-  it('processes mixed statuses in the same event', () => {
+  it('processes mixed statuses in the same event', async () => {
     const payload = makePayload([
       {
         id: 'wamid.a',
@@ -234,14 +255,14 @@ describe('handleWhatsAppEvent()', () => {
       },
     ]);
 
-    handleWhatsAppEvent(payload, makeContext());
+    await handleWhatsAppEvent(payload, makeContext());
 
     expect(mockLogInfo).toHaveBeenCalledTimes(1);
     expect(mockLogError).toHaveBeenCalledTimes(1);
     expect(mockSentryCaptureMessage).toHaveBeenCalledTimes(1);
   });
 
-  it('skips duplicate statuses within the dedup window', () => {
+  it('skips duplicate statuses within the dedup window', async () => {
     const payload = makePayload([
       {
         id: 'wamid.duplicate',
@@ -252,22 +273,22 @@ describe('handleWhatsAppEvent()', () => {
     ]);
     const processedKeys: QueueProcessedKeys = new Map();
 
-    handleWhatsAppEvent(payload, makeContext(processedKeys));
-    handleWhatsAppEvent(payload, makeContext(processedKeys));
+    await handleWhatsAppEvent(payload, makeContext(processedKeys));
+    await handleWhatsAppEvent(payload, makeContext(processedKeys));
 
     expect(mockLogInfo).toHaveBeenCalledTimes(1);
   });
 
-  it('does not log when the event has no statuses', () => {
-    handleWhatsAppEvent(makePayload([]), makeContext());
+  it('does not log when the event has no statuses', async () => {
+    await handleWhatsAppEvent(makePayload([]), makeContext());
 
     expect(mockLogInfo).not.toHaveBeenCalled();
     expect(mockLogError).not.toHaveBeenCalled();
     expect(mockSentryCaptureMessage).not.toHaveBeenCalled();
   });
 
-  it('accepts a webhook entry delivered as an object', () => {
-    handleWhatsAppEvent(
+  it('accepts a webhook entry delivered as an object', async () => {
+    await handleWhatsAppEvent(
       {
         whatsAppWebhookEntry: {
           id: 'waba-id',
@@ -302,18 +323,135 @@ describe('handleWhatsAppEvent()', () => {
     );
   });
 
-  it('throws "TypeError" when payload misses "whatsAppWebhookEntry"', () => {
-    expect(() =>
-      handleWhatsAppEvent({ messageId: 'aws-message-1' }, makeContext()),
-    ).toThrow(TypeError);
+  it('enqueues an auto-reply for an inbound message', async () => {
+    const inboundMessage = makeInboundMessage();
+
+    await handleWhatsAppEvent(makePayload([], [inboundMessage]), makeContext());
+
+    expect(mockEnqueueAutoReply).toHaveBeenCalledWith('+5511999999999', {
+      id: 'wamid.inbound',
+      type: 'text',
+      timestamp: '1736379042',
+      payload: inboundMessage,
+    });
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      'WhatsApp inbound message received',
+      expect.objectContaining({
+        wamid: 'wamid.inbound',
+        sender: MASKED_RECIPIENT,
+        type: 'text',
+      }),
+    );
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      'WhatsApp auto-reply enqueued',
+      expect.objectContaining({
+        wamid: 'wamid.inbound',
+        sender: MASKED_RECIPIENT,
+        sqsMessageId: 'sqs-message-1',
+      }),
+    );
   });
 
-  it('throws "SyntaxError" when webhook entry is not valid JSON', () => {
-    expect(() =>
+  it('skips duplicate inbound messages within the dedup window', async () => {
+    const payload = makePayload([], [makeInboundMessage()]);
+    const processedKeys: QueueProcessedKeys = new Map();
+
+    await handleWhatsAppEvent(payload, makeContext(processedKeys));
+    await handleWhatsAppEvent(payload, makeContext(processedKeys));
+
+    expect(mockEnqueueAutoReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores inbound reaction messages', async () => {
+    await handleWhatsAppEvent(
+      makePayload(
+        [],
+        [makeInboundMessage({ type: 'reaction', reaction: { emoji: '👍' } })],
+      ),
+      makeContext(),
+    );
+
+    expect(mockEnqueueAutoReply).not.toHaveBeenCalled();
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      'WhatsApp inbound message ignored',
+      expect.objectContaining({ wamid: 'wamid.inbound', type: 'reaction' }),
+    );
+  });
+
+  it('skips inbound messages from unsupported sender numbers', async () => {
+    await handleWhatsAppEvent(
+      makePayload([], [makeInboundMessage({ from: '14155550123' })]),
+      makeContext(),
+    );
+
+    expect(mockEnqueueAutoReply).not.toHaveBeenCalled();
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      'WhatsApp inbound message from unsupported sender skipped',
+      expect.objectContaining({ wamid: 'wamid.inbound' }),
+    );
+  });
+
+  it('skips inbound messages missing required fields', async () => {
+    await handleWhatsAppEvent(
+      makePayload([], [{ type: 'text' }]),
+      makeContext(),
+    );
+
+    expect(mockEnqueueAutoReply).not.toHaveBeenCalled();
+    expect(mockLogError).toHaveBeenCalledWith(
+      'WhatsApp inbound message missing required fields',
+      expect.objectContaining({ awsMessageId: 'aws-message-1' }),
+    );
+  });
+
+  it('never logs the full inbound sender phone number', async () => {
+    await handleWhatsAppEvent(
+      makePayload([], [makeInboundMessage()]),
+      makeContext(),
+    );
+
+    expect(JSON.stringify(mockLogInfo.mock.calls)).not.toContain(
+      '+5511999999999',
+    );
+    expect(JSON.stringify(mockLogError.mock.calls)).not.toContain(
+      '+5511999999999',
+    );
+  });
+
+  it('processes statuses and inbound messages in the same event', async () => {
+    await handleWhatsAppEvent(
+      makePayload(
+        [
+          {
+            id: 'wamid.delivered',
+            status: 'delivered',
+            recipient_id: '+5511999999999',
+          },
+        ],
+        [makeInboundMessage()],
+      ),
+      makeContext(),
+    );
+
+    expect(mockLogInfo).toHaveBeenCalledWith(
+      'WhatsApp message status received',
+      expect.anything(),
+    );
+    expect(mockEnqueueAutoReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws "TypeError" when payload misses "whatsAppWebhookEntry"', async () => {
+    await expect(
+      handleWhatsAppEvent({ messageId: 'aws-message-1' }, makeContext()),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it('throws "SyntaxError" when webhook entry is not valid JSON', async () => {
+    await expect(
       handleWhatsAppEvent(
         { whatsAppWebhookEntry: 'not valid json' },
         makeContext(),
       ),
-    ).toThrow(SyntaxError);
+    ).rejects.toThrow(SyntaxError);
   });
 });
