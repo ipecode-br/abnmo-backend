@@ -36,12 +36,13 @@ export class UpdatePatientUseCase {
     id,
     user,
     cpf,
+    phone,
     ...props
   }: UpdatePatientUseCaseInput): Promise<void> {
     can(user, ['update:patient', 'update:patient:others'], id);
 
     const patient = await this.usersRepository.findOne({
-      select: { id: true, cpf: true },
+      select: { id: true, cpf: true, phone: true },
       where: { id, role: 'patient' },
     });
 
@@ -64,7 +65,21 @@ export class UpdatePatientUseCase {
       }
     }
 
-    await this.usersRepository.update(id, { cpf, ...props });
+    if (phone && phone !== patient.phone) {
+      const userWithSamePhone = await this.usersRepository.findOne({
+        where: { phone },
+        select: { id: true },
+      });
+
+      if (userWithSamePhone && userWithSamePhone.id !== id) {
+        throw new ConflictException(
+          'O telefone informado já está registrado.',
+          { cause: `Phone <${phone}> already exists` },
+        );
+      }
+    }
+
+    await this.usersRepository.update(id, { cpf, phone, ...props });
 
     this.logger.log('Patient updated', { id });
   }

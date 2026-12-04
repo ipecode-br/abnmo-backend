@@ -32,7 +32,7 @@ export class User extends BaseEntity implements UserSchema {
   @Column({ type: 'varchar', length: 2048, nullable: true })
   avatarUrl: string | null;
 
-  @Column({ type: 'varchar', length: 11, nullable: true })
+  @Column({ type: 'varchar', length: 11, nullable: true, unique: true })
   phone: string | null;
 
   @Column({ type: 'enum', enum: USER_ROLES })

@@ -71,6 +71,26 @@ describe('Survey Submissions (e2e)', () => {
       );
     });
 
+    it('cannot create survey submission with phone already registered', async () => {
+      const { patient } = await createPatient({ phone: '11999998888' });
+
+      const res = await api.post(
+        '/survey-submissions',
+        {
+          ...createBody,
+          email: 'another@example.com',
+          phone: patient.phone,
+        },
+        { headers },
+      );
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBe(
+        'Já existe uma conta cadastrada com este telefone.',
+      );
+    });
+
     it('cannot create survey submission when "fileSize" exceeds limit', async () => {
       const res = await api.post(
         '/survey-submissions',

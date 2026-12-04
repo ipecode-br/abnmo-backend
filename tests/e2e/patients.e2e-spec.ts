@@ -324,6 +324,24 @@ describe('Patients (e2e)', () => {
       expect(res.body.message).toBe('O CPF informado já está registrado.');
     });
 
+    it('rejects duplicate "phone"', async () => {
+      const { cookies } = await createAdmin({ login: true });
+
+      const duplicatedPhone = '11999998888';
+      await createPatient({ phone: duplicatedPhone });
+      const { patient } = await createPatient({ phone: '11999997777' });
+
+      const res = await api.put<BaseResponseBody, UpdatePatientBody>(
+        `/patients/${patient.id}`,
+        { ...updateBody, phone: duplicatedPhone },
+        { cookies },
+      );
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBe('O telefone informado já está registrado.');
+    });
+
     it('returns not found for non-existent ID', async () => {
       const { cookies } = await createAdmin({ login: true });
 
