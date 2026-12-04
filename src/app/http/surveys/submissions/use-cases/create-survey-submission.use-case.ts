@@ -73,6 +73,18 @@ export class CreateSurveySubmissionUseCase {
       );
     }
 
+    const existingPhoneUser = await this.usersRepository.findOne({
+      select: { id: true },
+      where: { phone },
+    });
+
+    if (existingPhoneUser) {
+      throw new ConflictException(
+        'Já existe uma conta cadastrada com este telefone.',
+        { cause: `User with phone <${phone}> already exists` },
+      );
+    }
+
     const randomPassword = randomBytes(16).toString('hex');
     const password = await this.cryptographyService.createHash(randomPassword);
 

@@ -13,6 +13,7 @@ import {
   SendWhatsAppJob,
 } from '@/shared/queue/schemas/whatsapp';
 
+import { getDataSource } from './data-source';
 import { env } from './env';
 import { logger } from './logger';
 import { sendWhatsApp } from './send-whatsapp';
@@ -32,7 +33,16 @@ export const handler = createQueueWorkerHandler(
     permanentErrors,
   },
   {
-    onProcess: async (job: SendWhatsAppJob) => await sendWhatsApp(job),
+    onProcess: async (job: SendWhatsAppJob) => {
+      if (job.template !== 'autoReply') {
+        await sendWhatsApp(job);
+        return;
+      }
+
+      const dataSource = await getDataSource();
+
+      await sendWhatsApp(job, dataSource);
+    },
     logger,
   },
 );

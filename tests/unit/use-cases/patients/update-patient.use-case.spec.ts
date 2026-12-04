@@ -143,5 +143,28 @@ describe('UpdatePatientUseCase', () => {
         }),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('throws "ConflictException" when phone already exists on another user', async () => {
+      const user = requestUserFactory({ role: 'admin', features: [] });
+      const otherUser = patientUserFactory({
+        id: 'other-id',
+        phone: '11999999999',
+      });
+      usersRepo.findOne
+        .mockResolvedValueOnce(patient)
+        .mockResolvedValueOnce(otherUser);
+
+      await expect(
+        useCase.execute({
+          user,
+          id: patient.id,
+          name: 'Alice',
+          phone: '11999999999',
+          cpf: '12345678901',
+          susId: null,
+          supportContacts: [],
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
   });
 });

@@ -106,6 +106,29 @@ O worker `events` (`src/workers/events/`) não usa `createQueueWorkerHandler`: a
 - **Destinatário mascarado + `userId`** — os logs e o extra do Sentry do worker `events` registram o telefone do destinatário mascarado (ex.: `+554799***99`) e o `userId` retornado em `biz_opaque_callback_data`; nunca o `recipient_id` cru. O worker `whatsapp` envia o `userId` do paciente como `biz_opaque_callback_data` (limite de 512 caracteres do Meta). Para obter o telefone completo, consulte o `User` pelo `userId`. Mensagens sem esse campo não têm como ser correlacionadas ao usuário.
 - **Corpos de erro sanitizados** — os extras `body` capturados em erros permanentes passam por `sanitizeBodyForSentry`, que mascara telefones e anonimiza dados pessoais antes de enviar ao Sentry.
 
+### Auto-resposta para mensagens recebidas
+
+Mensagens enviadas pelos usuários chegam no mesmo evento do WhatsApp, em `changes[].value.messages`. O worker `events` processa cada mensagem:
+
+1. Ignora mensagens do tipo `reaction`.
+2. Normaliza o campo `from` para E.164 brasileiro (`+55...`). Remetentes fora desse formato são registrados em log e ignorados.
+3. Deduplica pelo `wamid` dentro da janela de deduplicação.
+4. Enfileira um job `{ template: 'autoReply', to, inboundMessage }` na fila `WHATSAPP_QUEUE_URL`.
+
+O worker `whatsapp` então aplica o cooldown e envia o template `auto_reply` (criado manualmente no Meta, `pt_BR`, com duas variáveis de body: WhatsApp e e-mail de suporte):
+
+- **Cooldown** — no máximo uma auto-resposta por telefone a cada `WHATSAPP_AUTO_REPLY_COOLDOWN_HOURS` horas (default `24`). A checagem, o envio e a gravação ocorrem dentro de uma transação com `pg_advisory_xact_lock(hashtext(phone))`, evitando envios duplicados entre invocações concorrentes da Lambda.
+- **Persistência** — a tabela `whatsapp_auto_replies` guarda uma linha por auto-resposta enviada, incluindo o `message_id` (wamid, único), o tipo e o payload bruto da mensagem recebida em `message` (jsonb), o telefone e os timestamps de recebimento e resposta. Apenas a mensagem que efetivamente disparou a auto-resposta é persistida; mensagens recebidas durante o cooldown não são gravadas.
+- **Deduplicação** — o `message_id` único impede que uma mensagem já processada gere outra auto-resposta.
+- **Dados sensíveis** — o conteúdo da mensagem é gravado apenas no banco para análise da equipe; logs e Sentry continuam registrando somente o telefone mascarado, o tipo e o `wamid`.
+
+Variáveis de ambiente adicionais:
+
+| Worker     | Variáveis                                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| `events`   | `WHATSAPP_QUEUE_URL`                                                                                                  |
+| `whatsapp` | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SCHEMA?`, `WHATSAPP_AUTO_REPLY_COOLDOWN_HOURS` |
+
 ---
 
 ## Criando um novo worker

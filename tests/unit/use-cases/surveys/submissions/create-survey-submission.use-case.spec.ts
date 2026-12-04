@@ -113,4 +113,17 @@ describe('CreateSurveySubmissionUseCase', () => {
       ConflictException,
     );
   });
+
+  it('throws ConflictException for existing user phone', async () => {
+    usersRepo.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'existing-user' } as User);
+
+    await expect(useCase.execute(createBody)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(usersRepo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { phone: createBody.phone } }),
+    );
+  });
 });

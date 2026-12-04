@@ -26,6 +26,14 @@ export interface WhatsAppStatus {
   errors?: WhatsAppStatusError[];
 }
 
+export interface WhatsAppInboundMessage {
+  from?: string;
+  id?: string;
+  timestamp?: string;
+  type?: string;
+  [key: string]: unknown;
+}
+
 export interface WhatsAppChange {
   field?: string;
   value: {
@@ -35,6 +43,7 @@ export interface WhatsAppChange {
       phone_number_id?: string;
     };
     statuses?: WhatsAppStatus[];
+    messages?: WhatsAppInboundMessage[];
   };
 }
 

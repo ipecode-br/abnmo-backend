@@ -11,6 +11,7 @@ const DEFAULT_PHONE = '+5511999999999';
 const DEFAULT_USER_ID = '01900000-0000-7000-8000-000000000001';
 
 const SCENARIOS = [
+  'auto-reply',
   'complete-survey',
   'decline-survey',
   'bad-phone',
@@ -23,6 +24,27 @@ type Scenario = (typeof SCENARIOS)[number];
 
 function buildPayload(scenario: Scenario, phone: string): unknown {
   switch (scenario) {
+    case 'auto-reply': {
+      const messageId = `wamid.${randomUUID()}`;
+      const timestamp = String(Math.floor(Date.now() / 1000));
+
+      return {
+        template: 'autoReply',
+        to: phone,
+        inboundMessage: {
+          id: messageId,
+          type: 'text',
+          timestamp,
+          payload: {
+            from: phone.replace(/^\+/, ''),
+            id: messageId,
+            timestamp,
+            type: 'text',
+            text: { body: 'Olá, preciso de ajuda.' },
+          },
+        },
+      };
+    }
     case 'complete-survey':
       return {
         template: 'completeSurvey',
@@ -84,6 +106,7 @@ function usage(): void {
       '',
       'Examples:',
       '  npm run dev:whatsapp-enqueue',
+      '  npm run dev:whatsapp-enqueue -- auto-reply +5511987654321',
       '  npm run dev:whatsapp-enqueue -- complete-survey +5511987654321',
       '  npm run dev:whatsapp-enqueue -- bad-phone',
     ].join('\n'),

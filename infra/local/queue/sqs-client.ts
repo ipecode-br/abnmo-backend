@@ -6,6 +6,8 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 
+export { createSqsClient } from '@/shared/queue/sqs-client';
+
 export interface QueueUrls {
   name: string;
   url: string;
@@ -21,23 +23,6 @@ export function getQueueUrls(queueUrl: string): QueueUrls {
     dlqName: `${name}-dlq`,
     dlqUrl: queueUrl.replace(name, `${name}-dlq`),
   };
-}
-
-export function createSqsClient(queueUrl: string): SQSClient {
-  const url = new URL(queueUrl);
-
-  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
-    return new SQSClient({
-      endpoint: `${url.protocol}//${url.host}`,
-      region: 'us-east-1',
-      credentials: {
-        accessKeyId: 'test',
-        secretAccessKey: 'test',
-      },
-    });
-  }
-
-  return new SQSClient({});
 }
 
 export async function getQueueArn(

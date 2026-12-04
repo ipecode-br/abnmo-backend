@@ -12,7 +12,7 @@ const DEFAULT_TOPIC_ARN =
 
 const STATUS_SCENARIOS = ['delivered', 'failed', 'handover-failed'] as const;
 
-const SCENARIOS = [...STATUS_SCENARIOS, 'unknown-source'] as const;
+const SCENARIOS = [...STATUS_SCENARIOS, 'inbound', 'unknown-source'] as const;
 
 type StatusScenario = (typeof STATUS_SCENARIOS)[number];
 type Scenario = (typeof SCENARIOS)[number];
@@ -96,7 +96,19 @@ function buildPayload(
               display_phone_number: phoneNumber,
               phone_number_id: 'phone-number-id',
             },
-            statuses: [buildStatus(scenario, phone, userId)],
+            ...(scenario === 'inbound'
+              ? {
+                  messages: [
+                    {
+                      from: phoneNumber,
+                      id: `wamid.${randomUUID()}`,
+                      timestamp: statusTimestamp(),
+                      type: 'text',
+                      text: { body: 'Olá, preciso de ajuda.' },
+                    },
+                  ],
+                }
+              : { statuses: [buildStatus(scenario, phone, userId)] }),
           },
         },
       ],
@@ -119,6 +131,7 @@ function usage(): void {
       'Examples:',
       '  npm run dev:events-enqueue',
       '  npm run dev:events-enqueue -- delivered +5511987654321',
+      '  npm run dev:events-enqueue -- inbound +5511987654321',
       '  npm run dev:events-enqueue -- handover-failed',
       '  npm run dev:events-enqueue -- unknown-source',
     ].join('\n'),

@@ -7,6 +7,7 @@ export const eventsWorkerEnvSchema = z.object({
 
   SQS_EVENTS_MAX_RECEIVE_COUNT: z.coerce.number().default(5),
   SNS_TOPIC_ARN_WHATSAPP: z.string().optional().default(''),
+  WHATSAPP_QUEUE_URL: z.url(),
 
   SENTRY_DSN: z.string().optional().default(''),
   SENTRY_LOGS: z.enum(['all', 'error', 'none']).default('none'),
